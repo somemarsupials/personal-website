@@ -8,9 +8,11 @@ use axum::Extension;
 use axum::routing::{get_service, post};
 use axum::{Router, routing::get};
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::{self, TraceLayer};
+use tower_sessions::cookie::SameSite;
 use tower_sessions::cookie::time::Duration;
-use tower_sessions::cookie::{Key, SameSite};
 use tower_sessions::{Expiry, MemoryStore, SessionManagerLayer};
+use tracing::Level;
 
 mod authentication;
 
@@ -46,6 +48,10 @@ impl ConfigurationVariable {
 #[tokio::main]
 async fn main() {
     dotenv::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_target(false)
+        .compact()
+        .init();
 
     // TODO sign cookies
     // let key = Key::generate();
@@ -66,6 +72,11 @@ async fn main() {
         .route(
             "/login",
             get_service(ServeFile::new("./src/static/login.html")),
+        )
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(trace::DefaultMakeSpan::new().level(Level::INFO))
+                .on_response(trace::DefaultOnResponse::new().level(Level::INFO)),
         )
         .layer(Extension(app_state))
         .layer(
