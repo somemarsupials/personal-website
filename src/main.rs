@@ -17,6 +17,7 @@ use tracing::Level;
 mod authentication;
 
 pub enum ConfigurationVariable {
+    Environment,
     HttpDomain,
     HttpPort,
     HttpProtocol,
@@ -25,9 +26,28 @@ pub enum ConfigurationVariable {
     SessionKey,
 }
 
+#[derive(PartialEq, Debug)]
+enum Environment {
+    Development,
+    Production,
+}
+
+impl TryInto<Environment> for String {
+    type Error = String;
+
+    fn try_into(self) -> Result<Environment, Self::Error> {
+        match self.to_lowercase().as_str() {
+            "development" => Ok(Environment::Development),
+            "production" => Ok(Environment::Production),
+            _ => Err(format!("Invalid environment name: {}", self)),
+        }
+    }
+}
+
 impl Into<String> for &ConfigurationVariable {
     fn into(self) -> String {
         String::from(match self {
+            ConfigurationVariable::Environment => "TBW_ENVIRONMENT",
             ConfigurationVariable::HttpDomain => "TBW_HTTP_DOMAIN",
             ConfigurationVariable::HttpPort => "TBW_HTTP_PORT",
             ConfigurationVariable::HttpProtocol => "TBW_HTTP_PROTOCOL",
@@ -45,9 +65,17 @@ impl ConfigurationVariable {
     }
 }
 
+const SESSION_COOKIE_NAME: &str = "id";
+
 #[tokio::main]
 async fn main() {
     dotenv::dotenv().ok();
+
+    let environment: Environment = ConfigurationVariable::Environment
+        .load()
+        .try_into()
+        .unwrap();
+
     tracing_subscriber::fmt()
         .with_target(false)
         .compact()
@@ -82,9 +110,9 @@ async fn main() {
         .layer(
             SessionManagerLayer::new(session_store)
                 .with_expiry(Expiry::OnInactivity(Duration::seconds(360)))
-                .with_name("webauthnrs")
+                .with_name(SESSION_COOKIE_NAME)
                 .with_same_site(SameSite::Strict)
-                .with_secure(false), // TODO: change this to true when running on an HTTPS/production server instead of locally
+                .with_secure(environment == Environment::Production),
         );
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
