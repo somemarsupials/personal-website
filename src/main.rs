@@ -1,4 +1,4 @@
-use crate::authentication::{AppState, PostgresUserStore};
+use crate::authentication::{AppState, PostgresSessionStore, PostgresUserStore};
 use crate::config::{ConfigurationVariable, Environment};
 use axum::Extension;
 use axum::Router;
@@ -9,7 +9,7 @@ use tower_http::services::ServeDir;
 use tower_http::trace::{self, TraceLayer};
 use tower_sessions::cookie::SameSite;
 use tower_sessions::cookie::time::Duration;
-use tower_sessions::{Expiry, MemoryStore, SessionManagerLayer};
+use tower_sessions::{Expiry, SessionManagerLayer};
 use tracing::Level;
 
 mod authentication;
@@ -51,8 +51,8 @@ async fn main() {
     // let key = Key::generate();
     // add `.with_signed(key)` below
 
-    // TODO replace with persistent store
-    let session_store = MemoryStore::default();
+    // Use PostgresSessionStore for persistent sessions
+    let session_store = PostgresSessionStore::new(pool.clone());
     let app_state = AppState::new(PostgresUserStore { pool: pool.clone() });
 
     let app = Router::new()
