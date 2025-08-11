@@ -4,7 +4,12 @@
     <title>Create Todo</title>
 </head>
 <body>
-    <h1>Create New Todo</h1>
+    <div>
+        <h1>Create New Todo</h1>
+        <form class="logout-form" method="POST" action="/logout">
+            <button type="submit">Logout</button>
+        </form>
+    </div>
     <form method="POST" action="/todos">
         <div>
             <label for="name">Todo Name:</label>

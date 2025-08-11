@@ -5,7 +5,12 @@
     <script src="/static/todos.js"></script>
 </head>
 <body>
-    <h1>Todos</h1>
+    <div>
+        <h1>Todos</h1>
+        <form class="logout-form" method="POST" action="/logout">
+            <button type="submit">Logout</button>
+        </form>
+    </div>
     <div>
         <a href="/todos/new">Create New Todo</a>
     </div>

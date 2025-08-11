@@ -605,6 +605,16 @@ pub async fn show_login() -> Result<impl IntoResponse, StatusCode> {
     }
 }
 
+pub async fn logout(session: Session) -> Result<impl IntoResponse, StatusCode> {
+    session.delete().await.map_err(|e| {
+        tracing::error!("Error deleting session: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    tracing::info!("User logged out successfully");
+    Ok(Redirect::to("/login"))
+}
+
 pub fn router() -> axum::Router {
     use axum::routing::{get, post};
 
@@ -614,4 +624,5 @@ pub fn router() -> axum::Router {
         .route("/login_start/{username}", post(start_authentication))
         .route("/login_finish", post(finish_authentication))
         .route("/login", get(show_login))
+        .route("/logout", post(logout))
 }
