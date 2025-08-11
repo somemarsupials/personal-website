@@ -289,9 +289,9 @@ impl SessionStore for PostgresSessionStore {
 
 #[derive(Clone)]
 pub struct User {
-    id: Uuid,
-    username: String,
-    passkeys: Vec<Passkey>,
+    pub id: Uuid,
+    pub username: String,
+    pub passkeys: Vec<Passkey>,
 }
 
 // TODO de-duplicate these two somehow?
