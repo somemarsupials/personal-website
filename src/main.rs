@@ -1,21 +1,27 @@
 use crate::authentication::{
-    AppState, PostgresSessionStore, PostgresUserStore, UserStore, protect_route,
+    UserStore, app_state::AppState, routes::protect_route, session_store::PostgresSessionStore,
+    user_store::PostgresUserStore,
 };
 use crate::config::{ConfigurationVariable, Environment};
 use askama::Template;
-use axum::Router;
-use axum::http::StatusCode;
-use axum::response::{Html, IntoResponse};
-use axum::routing::{get, get_service};
-use axum::{Extension, middleware};
-use clorinde::deadpool_postgres::{Config, CreatePoolError, Pool, Runtime};
-use clorinde::tokio_postgres::NoTls;
-use tower_http::services::ServeDir;
-use tower_http::trace::{self, TraceLayer};
-use tower_sessions::Session;
-use tower_sessions::cookie::SameSite;
-use tower_sessions::cookie::time::Duration;
-use tower_sessions::{Expiry, SessionManagerLayer};
+use axum::{
+    Extension, Router,
+    http::StatusCode,
+    middleware,
+    response::{Html, IntoResponse},
+    routing::{get, get_service},
+};
+use clorinde::{
+    deadpool_postgres::{Config, CreatePoolError, Pool, Runtime},
+    tokio_postgres::NoTls,
+};
+use tower_http::{
+    services::ServeDir,
+    trace::{self, TraceLayer},
+};
+use tower_sessions::{
+    Expiry, Session, SessionManagerLayer, cookie::SameSite, cookie::time::Duration,
+};
 use tracing::Level;
 use webauthn_rs::prelude::Uuid;
 
@@ -68,14 +74,14 @@ async fn show_homepage(
 
 async fn create_pool() -> Result<Pool, CreatePoolError> {
     let mut cfg = Config::new();
-    cfg.host = ConfigurationVariable::DbHost.load();
-    cfg.port = ConfigurationVariable::DbPort.load().map(|port| {
+    cfg.host = ConfigurationVariable::DbHost.load().ok();
+    cfg.port = ConfigurationVariable::DbPort.load().ok().map(|port| {
         port.parse()
             .expect("TBW_DB_PORT must be a valid port number")
     });
-    cfg.user = ConfigurationVariable::DbUser.load();
-    cfg.dbname = ConfigurationVariable::DbName.load();
-    cfg.password = ConfigurationVariable::DbPassword.load();
+    cfg.user = ConfigurationVariable::DbUser.load().ok();
+    cfg.dbname = ConfigurationVariable::DbName.load().ok();
+    cfg.password = ConfigurationVariable::DbPassword.load().ok();
     cfg.create_pool(Some(Runtime::Tokio1), NoTls)
 }
 
@@ -86,7 +92,7 @@ async fn main() {
 
     let environment: Environment = ConfigurationVariable::Environment
         .load()
-        .expect("TBW_ENVIRONMENT must be set")
+        .unwrap()
         .try_into()
         .unwrap();
 
@@ -101,7 +107,7 @@ async fn main() {
 
     // Use PostgresSessionStore for persistent sessions
     let session_store = PostgresSessionStore::new(pool.clone());
-    let app_state = AppState::new(PostgresUserStore { pool: pool.clone() });
+    let app_state = AppState::new(PostgresUserStore::new(pool.clone()));
 
     let app = Router::new()
         .route(
@@ -110,7 +116,7 @@ async fn main() {
         )
         // TODO make this dynamic
         .nest_service("/static", get_service(ServeDir::new("./src/static")))
-        .merge(authentication::router())
+        .merge(authentication::routes::router())
         .merge(todos::router())
         .layer(Extension(pool))
         .layer(

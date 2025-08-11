@@ -1,4 +1,4 @@
-use std::env;
+use std::env::{self, VarError};
 
 pub enum ConfigurationVariable {
     Environment,
@@ -55,8 +55,11 @@ impl From<&ConfigurationVariable> for String {
 }
 
 impl ConfigurationVariable {
-    pub fn load(&self) -> Option<String> {
+    pub fn load(&self) -> Result<String, String> {
         let env_var: String = self.into();
-        env::var(&env_var).ok()
+        env::var(&env_var).map_err(|e| match e {
+            VarError::NotPresent => format!("{env_var} must be set"),
+            VarError::NotUnicode(_) => format!("{env_var} must be valid UTF-8"),
+        })
     }
 }
