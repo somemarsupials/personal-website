@@ -1,5 +1,30 @@
 // This file was generated with `clorinde`. Do not modify.
 
+#[derive(Clone, Copy, Debug)]
+pub struct GetTodoByIdParams {
+    pub id: i32,
+    pub user_id: uuid::Uuid,
+}
+#[derive(Debug)]
+pub struct CreateTodoParams<T1: crate::StringSql> {
+    pub name: T1,
+    pub user_id: uuid::Uuid,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct CompleteTodoParams {
+    pub id: i32,
+    pub user_id: uuid::Uuid,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct UncompleteTodoParams {
+    pub id: i32,
+    pub user_id: uuid::Uuid,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct DeleteTodoParams {
+    pub id: i32,
+    pub user_id: uuid::Uuid,
+}
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct GetAllTodos {
     pub id: i32,
@@ -510,7 +535,7 @@ where
 pub struct GetAllTodosStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn get_all_todos() -> GetAllTodosStmt {
     GetAllTodosStmt(
-        "SELECT todos.id, todos.name, todos.completed_at, todos.created_at, todos.updated_at FROM todos ORDER BY todos.created_at DESC",
+        "SELECT todos.id, todos.name, todos.completed_at, todos.created_at, todos.updated_at FROM todos WHERE todos.user_id = $1 ORDER BY todos.created_at DESC",
         None,
     )
 }
@@ -525,10 +550,11 @@ impl GetAllTodosStmt {
     pub fn bind<'c, 'a, 's, C: GenericClient>(
         &'s self,
         client: &'c C,
-    ) -> GetAllTodosQuery<'c, 'a, 's, C, GetAllTodos, 0> {
+        user_id: &'a uuid::Uuid,
+    ) -> GetAllTodosQuery<'c, 'a, 's, C, GetAllTodos, 1> {
         GetAllTodosQuery {
             client,
-            params: [],
+            params: [user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:
@@ -548,7 +574,7 @@ impl GetAllTodosStmt {
 pub struct GetTodoByIdStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn get_todo_by_id() -> GetTodoByIdStmt {
     GetTodoByIdStmt(
-        "SELECT t.id, t.name, t.completed_at, t.created_at, t.updated_at FROM todos t WHERE t.id = $1",
+        "SELECT t.id, t.name, t.completed_at, t.created_at, t.updated_at FROM todos t WHERE t.id = $1 AND t.user_id = $2",
         None,
     )
 }
@@ -564,10 +590,11 @@ impl GetTodoByIdStmt {
         &'s self,
         client: &'c C,
         id: &'a i32,
-    ) -> GetTodoByIdQuery<'c, 'a, 's, C, GetTodoById, 1> {
+        user_id: &'a uuid::Uuid,
+    ) -> GetTodoByIdQuery<'c, 'a, 's, C, GetTodoById, 2> {
         GetTodoByIdQuery {
             client,
-            params: [id],
+            params: [id, user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:
@@ -584,10 +611,28 @@ impl GetTodoByIdStmt {
         }
     }
 }
+impl<'c, 'a, 's, C: GenericClient>
+    crate::client::async_::Params<
+        'c,
+        'a,
+        's,
+        GetTodoByIdParams,
+        GetTodoByIdQuery<'c, 'a, 's, C, GetTodoById, 2>,
+        C,
+    > for GetTodoByIdStmt
+{
+    fn params(
+        &'s self,
+        client: &'c C,
+        params: &'a GetTodoByIdParams,
+    ) -> GetTodoByIdQuery<'c, 'a, 's, C, GetTodoById, 2> {
+        self.bind(client, &params.id, &params.user_id)
+    }
+}
 pub struct CreateTodoStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn create_todo() -> CreateTodoStmt {
     CreateTodoStmt(
-        "INSERT INTO todos (name) VALUES ($1) RETURNING id, name, completed_at, created_at, updated_at",
+        "INSERT INTO todos (name, user_id) VALUES ($1, $2) RETURNING id, name, completed_at, created_at, updated_at",
         None,
     )
 }
@@ -603,10 +648,11 @@ impl CreateTodoStmt {
         &'s self,
         client: &'c C,
         name: &'a T1,
-    ) -> CreateTodoQuery<'c, 'a, 's, C, CreateTodo, 1> {
+        user_id: &'a uuid::Uuid,
+    ) -> CreateTodoQuery<'c, 'a, 's, C, CreateTodo, 2> {
         CreateTodoQuery {
             client,
-            params: [name],
+            params: [name, user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:
@@ -623,10 +669,28 @@ impl CreateTodoStmt {
         }
     }
 }
+impl<'c, 'a, 's, C: GenericClient, T1: crate::StringSql>
+    crate::client::async_::Params<
+        'c,
+        'a,
+        's,
+        CreateTodoParams<T1>,
+        CreateTodoQuery<'c, 'a, 's, C, CreateTodo, 2>,
+        C,
+    > for CreateTodoStmt
+{
+    fn params(
+        &'s self,
+        client: &'c C,
+        params: &'a CreateTodoParams<T1>,
+    ) -> CreateTodoQuery<'c, 'a, 's, C, CreateTodo, 2> {
+        self.bind(client, &params.name, &params.user_id)
+    }
+}
 pub struct CompleteTodoStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn complete_todo() -> CompleteTodoStmt {
     CompleteTodoStmt(
-        "UPDATE todos SET completed_at = NOW() WHERE id = $1 RETURNING id, name, completed_at, created_at, updated_at",
+        "UPDATE todos SET completed_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING id, name, completed_at, created_at, updated_at",
         None,
     )
 }
@@ -642,10 +706,11 @@ impl CompleteTodoStmt {
         &'s self,
         client: &'c C,
         id: &'a i32,
-    ) -> CompleteTodoQuery<'c, 'a, 's, C, CompleteTodo, 1> {
+        user_id: &'a uuid::Uuid,
+    ) -> CompleteTodoQuery<'c, 'a, 's, C, CompleteTodo, 2> {
         CompleteTodoQuery {
             client,
-            params: [id],
+            params: [id, user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:
@@ -662,10 +727,28 @@ impl CompleteTodoStmt {
         }
     }
 }
+impl<'c, 'a, 's, C: GenericClient>
+    crate::client::async_::Params<
+        'c,
+        'a,
+        's,
+        CompleteTodoParams,
+        CompleteTodoQuery<'c, 'a, 's, C, CompleteTodo, 2>,
+        C,
+    > for CompleteTodoStmt
+{
+    fn params(
+        &'s self,
+        client: &'c C,
+        params: &'a CompleteTodoParams,
+    ) -> CompleteTodoQuery<'c, 'a, 's, C, CompleteTodo, 2> {
+        self.bind(client, &params.id, &params.user_id)
+    }
+}
 pub struct UncompleteTodoStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn uncomplete_todo() -> UncompleteTodoStmt {
     UncompleteTodoStmt(
-        "UPDATE todos SET completed_at = NULL WHERE id = $1 RETURNING id, name, completed_at, created_at, updated_at",
+        "UPDATE todos SET completed_at = NULL WHERE id = $1 AND user_id = $2 RETURNING id, name, completed_at, created_at, updated_at",
         None,
     )
 }
@@ -681,10 +764,11 @@ impl UncompleteTodoStmt {
         &'s self,
         client: &'c C,
         id: &'a i32,
-    ) -> UncompleteTodoQuery<'c, 'a, 's, C, UncompleteTodo, 1> {
+        user_id: &'a uuid::Uuid,
+    ) -> UncompleteTodoQuery<'c, 'a, 's, C, UncompleteTodo, 2> {
         UncompleteTodoQuery {
             client,
-            params: [id],
+            params: [id, user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor: |
@@ -702,9 +786,27 @@ impl UncompleteTodoStmt {
         }
     }
 }
+impl<'c, 'a, 's, C: GenericClient>
+    crate::client::async_::Params<
+        'c,
+        'a,
+        's,
+        UncompleteTodoParams,
+        UncompleteTodoQuery<'c, 'a, 's, C, UncompleteTodo, 2>,
+        C,
+    > for UncompleteTodoStmt
+{
+    fn params(
+        &'s self,
+        client: &'c C,
+        params: &'a UncompleteTodoParams,
+    ) -> UncompleteTodoQuery<'c, 'a, 's, C, UncompleteTodo, 2> {
+        self.bind(client, &params.id, &params.user_id)
+    }
+}
 pub struct DeleteTodoStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn delete_todo() -> DeleteTodoStmt {
-    DeleteTodoStmt("DELETE FROM todos WHERE id = $1", None)
+    DeleteTodoStmt("DELETE FROM todos WHERE id = $1 AND user_id = $2", None)
 }
 impl DeleteTodoStmt {
     pub async fn prepare<'a, C: GenericClient>(
@@ -718,7 +820,30 @@ impl DeleteTodoStmt {
         &'s self,
         client: &'c C,
         id: &'a i32,
+        user_id: &'a uuid::Uuid,
     ) -> Result<u64, tokio_postgres::Error> {
-        client.execute(self.0, &[id]).await
+        client.execute(self.0, &[id, user_id]).await
+    }
+}
+impl<'a, C: GenericClient + Send + Sync>
+    crate::client::async_::Params<
+        'a,
+        'a,
+        'a,
+        DeleteTodoParams,
+        std::pin::Pin<
+            Box<dyn futures::Future<Output = Result<u64, tokio_postgres::Error>> + Send + 'a>,
+        >,
+        C,
+    > for DeleteTodoStmt
+{
+    fn params(
+        &'a self,
+        client: &'a C,
+        params: &'a DeleteTodoParams,
+    ) -> std::pin::Pin<
+        Box<dyn futures::Future<Output = Result<u64, tokio_postgres::Error>> + Send + 'a>,
+    > {
+        Box::pin(self.bind(client, &params.id, &params.user_id))
     }
 }

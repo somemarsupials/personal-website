@@ -4,11 +4,13 @@
 pub struct AddTagToTodoParams {
     pub todo_id: i32,
     pub tag_id: i32,
+    pub user_id: uuid::Uuid,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct RemoveTagFromTodoParams {
     pub todo_id: i32,
     pub tag_id: i32,
+    pub user_id: uuid::Uuid,
 }
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct GetTagsByTodo {
@@ -116,7 +118,7 @@ where
 pub struct AddTagToTodoStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn add_tag_to_todo() -> AddTagToTodoStmt {
     AddTagToTodoStmt(
-        "INSERT INTO todo_tags (todo_id, tag_id) VALUES ($1, $2) ON CONFLICT (todo_id, tag_id) DO NOTHING",
+        "INSERT INTO todo_tags (todo_id, tag_id) SELECT $1, $2 WHERE EXISTS ( SELECT 1 FROM todos WHERE id = $1 AND user_id = $3 ) AND EXISTS ( SELECT 1 FROM tags WHERE id = $2 AND user_id = $3 ) ON CONFLICT (todo_id, tag_id) DO NOTHING",
         None,
     )
 }
@@ -133,8 +135,9 @@ impl AddTagToTodoStmt {
         client: &'c C,
         todo_id: &'a i32,
         tag_id: &'a i32,
+        user_id: &'a uuid::Uuid,
     ) -> Result<u64, tokio_postgres::Error> {
-        client.execute(self.0, &[todo_id, tag_id]).await
+        client.execute(self.0, &[todo_id, tag_id, user_id]).await
     }
 }
 impl<'a, C: GenericClient + Send + Sync>
@@ -156,13 +159,13 @@ impl<'a, C: GenericClient + Send + Sync>
     ) -> std::pin::Pin<
         Box<dyn futures::Future<Output = Result<u64, tokio_postgres::Error>> + Send + 'a>,
     > {
-        Box::pin(self.bind(client, &params.todo_id, &params.tag_id))
+        Box::pin(self.bind(client, &params.todo_id, &params.tag_id, &params.user_id))
     }
 }
 pub struct RemoveTagFromTodoStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn remove_tag_from_todo() -> RemoveTagFromTodoStmt {
     RemoveTagFromTodoStmt(
-        "DELETE FROM todo_tags WHERE todo_id = $1 AND tag_id = $2",
+        "DELETE FROM todo_tags WHERE todo_id = $1 AND tag_id = $2 AND EXISTS ( SELECT 1 FROM todos WHERE id = $1 AND user_id = $3 ) AND EXISTS ( SELECT 1 FROM tags WHERE id = $2 AND user_id = $3 )",
         None,
     )
 }
@@ -179,8 +182,9 @@ impl RemoveTagFromTodoStmt {
         client: &'c C,
         todo_id: &'a i32,
         tag_id: &'a i32,
+        user_id: &'a uuid::Uuid,
     ) -> Result<u64, tokio_postgres::Error> {
-        client.execute(self.0, &[todo_id, tag_id]).await
+        client.execute(self.0, &[todo_id, tag_id, user_id]).await
     }
 }
 impl<'a, C: GenericClient + Send + Sync>
@@ -202,13 +206,13 @@ impl<'a, C: GenericClient + Send + Sync>
     ) -> std::pin::Pin<
         Box<dyn futures::Future<Output = Result<u64, tokio_postgres::Error>> + Send + 'a>,
     > {
-        Box::pin(self.bind(client, &params.todo_id, &params.tag_id))
+        Box::pin(self.bind(client, &params.todo_id, &params.tag_id, &params.user_id))
     }
 }
 pub struct GetTagsByTodoStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn get_tags_by_todo() -> GetTagsByTodoStmt {
     GetTagsByTodoStmt(
-        "SELECT tags.id, tags.name, tags.created_at, tags.updated_at, todo_tags.todo_id FROM tags INNER JOIN todo_tags ON tags.id = todo_tags.tag_id ORDER BY tags.name ASC",
+        "SELECT tags.id, tags.name, tags.created_at, tags.updated_at, todo_tags.todo_id FROM tags INNER JOIN todo_tags ON tags.id = todo_tags.tag_id INNER JOIN todos ON todo_tags.todo_id = todos.id WHERE todos.user_id = $1 ORDER BY tags.name ASC",
         None,
     )
 }
@@ -223,10 +227,11 @@ impl GetTagsByTodoStmt {
     pub fn bind<'c, 'a, 's, C: GenericClient>(
         &'s self,
         client: &'c C,
-    ) -> GetTagsByTodoQuery<'c, 'a, 's, C, GetTagsByTodo, 0> {
+        user_id: &'a uuid::Uuid,
+    ) -> GetTagsByTodoQuery<'c, 'a, 's, C, GetTagsByTodo, 1> {
         GetTagsByTodoQuery {
             client,
-            params: [],
+            params: [user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:

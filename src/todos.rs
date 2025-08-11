@@ -7,8 +7,19 @@ use axum::{Extension, Router, middleware};
 use clorinde::deadpool_postgres::Pool;
 use clorinde::queries::{tags, todo_tags, todos};
 use serde::Deserialize;
+use tower_sessions::Session;
+use webauthn_rs::prelude::Uuid;
 
 use crate::authentication::protect_route;
+
+// Helper function to get user_id from session
+async fn get_user_id_from_session(session: &Session) -> Result<Uuid, StatusCode> {
+    session
+        .get::<Uuid>("authenticated_user_id")
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
 
 #[derive(Template)]
 #[template(path = "todos.html")]
@@ -38,11 +49,15 @@ struct AddTagForm {
     tag_name: String,
 }
 
-async fn list_todos(Extension(pool): Extension<Pool>) -> Result<impl IntoResponse, StatusCode> {
+async fn list_todos(
+    Extension(pool): Extension<Pool>,
+    session: Session,
+) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
 
     let todos = todos::get_all_todos()
-        .bind(&client)
+        .bind(&client, &user_id)
         .all()
         .await
         .map_err(|e| {
@@ -51,7 +66,7 @@ async fn list_todos(Extension(pool): Extension<Pool>) -> Result<impl IntoRespons
         })?;
 
     let tags = todo_tags::get_tags_by_todo()
-        .bind(&client)
+        .bind(&client, &user_id)
         .all()
         .await
         .map_err(|e| {
@@ -97,12 +112,14 @@ async fn show_create_todo() -> Result<impl IntoResponse, StatusCode> {
 
 async fn create_todo(
     Extension(pool): Extension<Pool>,
+    session: Session,
     Form(form): Form<CreateTodoForm>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
 
     let result = clorinde::queries::todos::create_todo()
-        .bind(&client, &form.name)
+        .bind(&client, &form.name, &user_id)
         .one()
         .await;
 
@@ -120,10 +137,12 @@ async fn create_todo(
 
 async fn complete_todo(
     Extension(pool): Extension<Pool>,
+    session: Session,
     Path(id): Path<i32>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
-    let result = todos::complete_todo().bind(&client, &id).one().await;
+    let result = todos::complete_todo().bind(&client, &id, &user_id).one().await;
 
     match result {
         Ok(_todo) => {
@@ -139,10 +158,12 @@ async fn complete_todo(
 
 async fn uncomplete_todo(
     Extension(pool): Extension<Pool>,
+    session: Session,
     Path(id): Path<i32>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
-    let result = todos::uncomplete_todo().bind(&client, &id).one().await;
+    let result = todos::uncomplete_todo().bind(&client, &id, &user_id).one().await;
 
     match result {
         Ok(_todo) => {
@@ -158,12 +179,14 @@ async fn uncomplete_todo(
 
 async fn show_todo(
     Extension(pool): Extension<Pool>,
+    session: Session,
     Path(id): Path<i32>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
 
     let todo = todos::get_todo_by_id()
-        .bind(&client, &id)
+        .bind(&client, &id, &user_id)
         .one()
         .await
         .map_err(|e| {
@@ -172,7 +195,7 @@ async fn show_todo(
         })?;
 
     let all_todo_tags = todo_tags::get_tags_by_todo()
-        .bind(&client)
+        .bind(&client, &user_id)
         .all()
         .await
         .map_err(|e| {
@@ -186,7 +209,7 @@ async fn show_todo(
         .collect();
 
     let all_tags = tags::get_all_tags()
-        .bind(&client)
+        .bind(&client, &user_id)
         .all()
         .await
         .map_err(|e| {
@@ -211,11 +234,13 @@ async fn show_todo(
 
 async fn delete_todo(
     Extension(pool): Extension<Pool>,
+    session: Session,
     Path(id): Path<i32>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
 
-    let result = todos::delete_todo().bind(&client, &id).await;
+    let result = todos::delete_todo().bind(&client, &id, &user_id).await;
 
     match result {
         Ok(_todo) => {
@@ -231,13 +256,15 @@ async fn delete_todo(
 
 async fn add_tag(
     Extension(pool): Extension<Pool>,
+    session: Session,
     Path(id): Path<i32>,
     Form(form): Form<AddTagForm>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
 
     let tag = tags::get_or_create_tag()
-        .bind(&client, &form.tag_name)
+        .bind(&client, &form.tag_name, &user_id)
         .one()
         .await
         .map_err(|e| {
@@ -246,7 +273,7 @@ async fn add_tag(
         })?;
 
     let tag_result = todo_tags::add_tag_to_todo()
-        .bind(&client, &id, &tag.id)
+        .bind(&client, &id, &tag.id, &user_id)
         .await;
 
     match tag_result {
@@ -263,12 +290,14 @@ async fn add_tag(
 
 async fn remove_tag(
     Extension(pool): Extension<Pool>,
+    session: Session,
     Path((todo_id, tag_id)): Path<(i32, i32)>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let user_id = get_user_id_from_session(&session).await?;
     let client = pool.get().await.unwrap();
 
     let result = todo_tags::remove_tag_from_todo()
-        .bind(&client, &todo_id, &tag_id)
+        .bind(&client, &todo_id, &tag_id, &user_id)
         .await;
 
     match result {

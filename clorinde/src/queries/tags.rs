@@ -1,5 +1,25 @@
 // This file was generated with `clorinde`. Do not modify.
 
+#[derive(Debug)]
+pub struct CreateTagParams<T1: crate::StringSql> {
+    pub name: T1,
+    pub user_id: uuid::Uuid,
+}
+#[derive(Debug)]
+pub struct GetOrCreateTagParams<T1: crate::StringSql> {
+    pub name: T1,
+    pub user_id: uuid::Uuid,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct GetTagByIdParams {
+    pub id: i32,
+    pub user_id: uuid::Uuid,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct DeleteTagParams {
+    pub id: i32,
+    pub user_id: uuid::Uuid,
+}
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct GetAllTags {
     pub id: i32,
@@ -390,7 +410,7 @@ where
 pub struct GetAllTagsStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn get_all_tags() -> GetAllTagsStmt {
     GetAllTagsStmt(
-        "SELECT id, name, created_at, updated_at FROM tags ORDER BY name ASC",
+        "SELECT id, name, created_at, updated_at FROM tags WHERE user_id = $1 ORDER BY name ASC",
         None,
     )
 }
@@ -405,10 +425,11 @@ impl GetAllTagsStmt {
     pub fn bind<'c, 'a, 's, C: GenericClient>(
         &'s self,
         client: &'c C,
-    ) -> GetAllTagsQuery<'c, 'a, 's, C, GetAllTags, 0> {
+        user_id: &'a uuid::Uuid,
+    ) -> GetAllTagsQuery<'c, 'a, 's, C, GetAllTags, 1> {
         GetAllTagsQuery {
             client,
-            params: [],
+            params: [user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:
@@ -427,7 +448,7 @@ impl GetAllTagsStmt {
 pub struct CreateTagStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn create_tag() -> CreateTagStmt {
     CreateTagStmt(
-        "INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id, name, created_at, updated_at",
+        "INSERT INTO tags (name, user_id) VALUES ($1, $2) ON CONFLICT (name, user_id) DO UPDATE SET name = EXCLUDED.name RETURNING id, name, created_at, updated_at",
         None,
     )
 }
@@ -439,13 +460,15 @@ impl CreateTagStmt {
         self.1 = Some(client.prepare(self.0).await?);
         Ok(self)
     }
-    pub fn bind<'c, 'a, 's, C: GenericClient>(
+    pub fn bind<'c, 'a, 's, C: GenericClient, T1: crate::StringSql>(
         &'s self,
         client: &'c C,
-    ) -> CreateTagQuery<'c, 'a, 's, C, CreateTag, 0> {
+        name: &'a T1,
+        user_id: &'a uuid::Uuid,
+    ) -> CreateTagQuery<'c, 'a, 's, C, CreateTag, 2> {
         CreateTagQuery {
             client,
-            params: [],
+            params: [name, user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:
@@ -461,10 +484,28 @@ impl CreateTagStmt {
         }
     }
 }
+impl<'c, 'a, 's, C: GenericClient, T1: crate::StringSql>
+    crate::client::async_::Params<
+        'c,
+        'a,
+        's,
+        CreateTagParams<T1>,
+        CreateTagQuery<'c, 'a, 's, C, CreateTag, 2>,
+        C,
+    > for CreateTagStmt
+{
+    fn params(
+        &'s self,
+        client: &'c C,
+        params: &'a CreateTagParams<T1>,
+    ) -> CreateTagQuery<'c, 'a, 's, C, CreateTag, 2> {
+        self.bind(client, &params.name, &params.user_id)
+    }
+}
 pub struct GetOrCreateTagStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn get_or_create_tag() -> GetOrCreateTagStmt {
     GetOrCreateTagStmt(
-        "WITH inserted AS ( INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO NOTHING RETURNING id, name, created_at, updated_at ) SELECT id, name, created_at, updated_at FROM inserted UNION ALL SELECT id, name, created_at, updated_at FROM tags WHERE name = $1 AND NOT EXISTS (SELECT 1 FROM inserted)",
+        "WITH inserted AS ( INSERT INTO tags (name, user_id) VALUES ($1, $2) ON CONFLICT (name, user_id) DO NOTHING RETURNING id, name, created_at, updated_at ) SELECT id, name, created_at, updated_at FROM inserted UNION ALL SELECT id, name, created_at, updated_at FROM tags WHERE name = $1 AND user_id = $2 AND NOT EXISTS (SELECT 1 FROM inserted)",
         None,
     )
 }
@@ -480,10 +521,11 @@ impl GetOrCreateTagStmt {
         &'s self,
         client: &'c C,
         name: &'a T1,
-    ) -> GetOrCreateTagQuery<'c, 'a, 's, C, GetOrCreateTag, 1> {
+        user_id: &'a uuid::Uuid,
+    ) -> GetOrCreateTagQuery<'c, 'a, 's, C, GetOrCreateTag, 2> {
         GetOrCreateTagQuery {
             client,
-            params: [name],
+            params: [name, user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor: |
@@ -500,10 +542,28 @@ impl GetOrCreateTagStmt {
         }
     }
 }
+impl<'c, 'a, 's, C: GenericClient, T1: crate::StringSql>
+    crate::client::async_::Params<
+        'c,
+        'a,
+        's,
+        GetOrCreateTagParams<T1>,
+        GetOrCreateTagQuery<'c, 'a, 's, C, GetOrCreateTag, 2>,
+        C,
+    > for GetOrCreateTagStmt
+{
+    fn params(
+        &'s self,
+        client: &'c C,
+        params: &'a GetOrCreateTagParams<T1>,
+    ) -> GetOrCreateTagQuery<'c, 'a, 's, C, GetOrCreateTag, 2> {
+        self.bind(client, &params.name, &params.user_id)
+    }
+}
 pub struct GetTagByIdStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn get_tag_by_id() -> GetTagByIdStmt {
     GetTagByIdStmt(
-        "SELECT id, name, created_at, updated_at FROM tags WHERE id = $1",
+        "SELECT id, name, created_at, updated_at FROM tags WHERE id = $1 AND user_id = $2",
         None,
     )
 }
@@ -518,10 +578,12 @@ impl GetTagByIdStmt {
     pub fn bind<'c, 'a, 's, C: GenericClient>(
         &'s self,
         client: &'c C,
-    ) -> GetTagByIdQuery<'c, 'a, 's, C, GetTagById, 0> {
+        id: &'a i32,
+        user_id: &'a uuid::Uuid,
+    ) -> GetTagByIdQuery<'c, 'a, 's, C, GetTagById, 2> {
         GetTagByIdQuery {
             client,
-            params: [],
+            params: [id, user_id],
             query: self.0,
             cached: self.1.as_ref(),
             extractor:
@@ -537,9 +599,27 @@ impl GetTagByIdStmt {
         }
     }
 }
+impl<'c, 'a, 's, C: GenericClient>
+    crate::client::async_::Params<
+        'c,
+        'a,
+        's,
+        GetTagByIdParams,
+        GetTagByIdQuery<'c, 'a, 's, C, GetTagById, 2>,
+        C,
+    > for GetTagByIdStmt
+{
+    fn params(
+        &'s self,
+        client: &'c C,
+        params: &'a GetTagByIdParams,
+    ) -> GetTagByIdQuery<'c, 'a, 's, C, GetTagById, 2> {
+        self.bind(client, &params.id, &params.user_id)
+    }
+}
 pub struct DeleteTagStmt(&'static str, Option<tokio_postgres::Statement>);
 pub fn delete_tag() -> DeleteTagStmt {
-    DeleteTagStmt("DELETE FROM tags WHERE id = $1", None)
+    DeleteTagStmt("DELETE FROM tags WHERE id = $1 AND user_id = $2", None)
 }
 impl DeleteTagStmt {
     pub async fn prepare<'a, C: GenericClient>(
@@ -552,7 +632,31 @@ impl DeleteTagStmt {
     pub async fn bind<'c, 'a, 's, C: GenericClient>(
         &'s self,
         client: &'c C,
+        id: &'a i32,
+        user_id: &'a uuid::Uuid,
     ) -> Result<u64, tokio_postgres::Error> {
-        client.execute(self.0, &[]).await
+        client.execute(self.0, &[id, user_id]).await
+    }
+}
+impl<'a, C: GenericClient + Send + Sync>
+    crate::client::async_::Params<
+        'a,
+        'a,
+        'a,
+        DeleteTagParams,
+        std::pin::Pin<
+            Box<dyn futures::Future<Output = Result<u64, tokio_postgres::Error>> + Send + 'a>,
+        >,
+        C,
+    > for DeleteTagStmt
+{
+    fn params(
+        &'a self,
+        client: &'a C,
+        params: &'a DeleteTagParams,
+    ) -> std::pin::Pin<
+        Box<dyn futures::Future<Output = Result<u64, tokio_postgres::Error>> + Send + 'a>,
+    > {
+        Box::pin(self.bind(client, &params.id, &params.user_id))
     }
 }
