@@ -1,17 +1,16 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Welcome - Todo App</title>
-</head>
-<body>
-    <div>
-        <h1>Hello {{ username }}</h1>
-        <div>
-            <a href="/todos">View My Todos</a>
-        </div>
-        <form method="POST" action="/logout">
-            <button type="submit">Logout</button>
-        </form>
-    </div>
-</body>
-</html>
+{% extends "base.html" %}
+
+{% block nav %}
+<li><a href="/todos">View My Todos</a></li>
+<li>
+    <form method="POST" action="/logout">
+        <button type="submit">Logout</button>
+    </form>
+</li>
+{% endblock %}
+
+{% block main %}
+<div>
+    <h1>Hello {{ username }}</h1>
+</div>
+{% endblock %}

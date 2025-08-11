@@ -1,60 +1,63 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Todos</title>
-    <script src="/static/todos.js"></script>
-</head>
-<body>
-    <div>
-        <h1>Todos</h1>
-        <form class="logout-form" method="POST" action="/logout">
-            <button type="submit">Logout</button>
-        </form>
-    </div>
-    <div>
-        <a href="/todos/new">Create New Todo</a>
-    </div>
-    <table>
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Name</th>
-                <th>Completed At</th>
-                <th>Created At</th>
-                <th>Updated At</th>
-                <th>Tags</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for (todo, tags) in todos %}
-            <tr>
-                <td>{{ todo.id }}</td>
-                <td><a href="/todos/{{ todo.id }}">{{ todo.name }}</a></td>
-                <td>
-                    {% if let Some(completed_at) = todo.completed_at %}
-                        {{ completed_at.format("%Y-%m-%d %H:%M:%S") }}
-                    {% else %}
-                        Not completed
-                    {% endif %}
-                </td>
-                <td>{{ todo.created_at.format("%Y-%m-%d %H:%M:%S") }}</td>
-                <td>{{ todo.updated_at.format("%Y-%m-%d %H:%M:%S") }}</td>
-                <td>
-                    {% for tag in tags %}
-                        {{ tag.name }}
-                    {% endfor %}
-                </td>
-                <td>
-                    {% if let Some(_completed_at) = todo.completed_at %}
-                        <button type="button" onclick="uncompleteTodo({{ todo.id }})">Mark Incomplete</button>
-                    {% else %}
-                        <button type="button" onclick="completeTodo({{ todo.id }})">Mark Complete</button>
-                    {% endif %}
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</body>
-</html>
+{% extends "base.html" %}
+
+{% block head %}
+<script src="/static/todos.js"></script>
+{% endblock %}
+
+{% block nav %}
+<li><a href="/">Home</a></li>
+<li><a href="/todos/new">Create New Todo</a></li>
+<li>
+    <form class="logout-form" method="POST" action="/logout">
+        <button type="submit">Logout</button>
+    </form>
+</li>
+{% endblock %}
+
+{% block main %}
+<div>
+    <h1>Todos</h1>
+</div>
+<table>
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Completed At</th>
+            <th>Created At</th>
+            <th>Updated At</th>
+            <th>Tags</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for (todo, tags) in todos %}
+        <tr>
+            <td>{{ todo.id }}</td>
+            <td><a href="/todos/{{ todo.id }}">{{ todo.name }}</a></td>
+            <td>
+                {% if let Some(completed_at) = todo.completed_at %}
+                    {{ completed_at.format("%Y-%m-%d %H:%M:%S") }}
+                {% else %}
+                    Not completed
+                {% endif %}
+            </td>
+            <td>{{ todo.created_at.format("%Y-%m-%d %H:%M:%S") }}</td>
+            <td>{{ todo.updated_at.format("%Y-%m-%d %H:%M:%S") }}</td>
+            <td>
+                {% for tag in tags %}
+                    {{ tag.name }}
+                {% endfor %}
+            </td>
+            <td>
+                {% if let Some(_completed_at) = todo.completed_at %}
+                    <button type="button" onclick="uncompleteTodo({{ todo.id }})">Mark Incomplete</button>
+                {% else %}
+                    <button type="button" onclick="completeTodo({{ todo.id }})">Mark Complete</button>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

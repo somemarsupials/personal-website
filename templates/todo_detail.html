@@ -1,67 +1,70 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Todo Details</title>
-    <script src="/static/todos.js"></script>
-</head>
-<body>
-    <div>
-        <h1>Todo Details</h1>
-        <form class="logout-form" method="POST" action="/logout">
-            <button type="submit">Logout</button>
-        </form>
-    </div>
-    <div>
-        <a href="/todos">← Back to Todos</a>
-    </div>
-    <ul>
-        <li><strong>ID:</strong> {{ todo.id }}</li>
-        <li><strong>Name:</strong> {{ todo.name }}</li>
-        <li><strong>Status:</strong> 
-            {% if let Some(completed_at) = todo.completed_at %}
-                Completed on {{ completed_at.format("%Y-%m-%d %H:%M:%S") }}
-            {% else %}
-                Not completed
-            {% endif %}
-        </li>
-        <li><strong>Created At:</strong> {{ todo.created_at.format("%Y-%m-%d %H:%M:%S") }}</li>
-        <li><strong>Updated At:</strong> {{ todo.updated_at.format("%Y-%m-%d %H:%M:%S") }}</li>
-        <li><strong>Tags:</strong> 
-            <div id="todo-tags">
-                {% if tags.is_empty() %}
-                    <span id="no-tags-message">No tags</span>
-                {% else %}
-                    {% for tag in tags %}
-                        <span>
-                            {{ tag.name }}
-                            <button type="button" onclick="removeTagFromTodo({{ todo.id }}, {{ tag.id }})" title="Remove tag">×</button>
-                        </span>{% if !loop.last %} {% endif %}
-                    {% endfor %}
-                {% endif %}
-            </div>
-        </li>
-    </ul>
-    <div>
-        {% if let Some(_completed_at) = todo.completed_at %}
-            <button type="button" onclick="uncompleteTodo({{ todo.id }})">Mark Incomplete</button>
+{% extends "base.html" %}
+
+{% block head %}
+<script src="/static/todos.js"></script>
+{% endblock %}
+
+{% block nav %}
+<li><a href="/">Home</a></li>
+<li><a href="/todos">← Back to Todos</a></li>
+<li>
+    <form class="logout-form" method="POST" action="/logout">
+        <button type="submit">Logout</button>
+    </form>
+</li>
+{% endblock %}
+
+{% block main %}
+<div>
+    <h1>Todo Details</h1>
+</div>
+<ul>
+    <li><strong>ID:</strong> {{ todo.id }}</li>
+    <li><strong>Name:</strong> {{ todo.name }}</li>
+    <li><strong>Status:</strong> 
+        {% if let Some(completed_at) = todo.completed_at %}
+            Completed on {{ completed_at.format("%Y-%m-%d %H:%M:%S") }}
         {% else %}
-            <button type="button" onclick="completeTodo({{ todo.id }})">Mark Complete</button>
+            Not completed
         {% endif %}
-        
-        <button type="button" onclick="deleteTodo({{ todo.id }})">Delete Todo</button>
-    </div>
-    <div>
-        <h3>Add Tag</h3>
-        <form id="add-tag-form" action="/todos/{{ todo.id }}/tags" method="post">
-            <select id="existing-tags" onchange="selectExistingTag()">
-                <option value="">Select an existing tag...</option>
-                {% for tag in all_tags %}
-                    <option value="{{ tag.name }}">{{ tag.name }}</option>
+    </li>
+    <li><strong>Created At:</strong> {{ todo.created_at.format("%Y-%m-%d %H:%M:%S") }}</li>
+    <li><strong>Updated At:</strong> {{ todo.updated_at.format("%Y-%m-%d %H:%M:%S") }}</li>
+    <li><strong>Tags:</strong> 
+        <div id="todo-tags">
+            {% if tags.is_empty() %}
+                <span id="no-tags-message">No tags</span>
+            {% else %}
+                {% for tag in tags %}
+                    <span>
+                        {{ tag.name }}
+                        <button type="button" onclick="removeTagFromTodo({{ todo.id }}, {{ tag.id }})" title="Remove tag">×</button>
+                    </span>{% if !loop.last %} {% endif %}
                 {% endfor %}
-            </select>
-            <input type="text" id="new-tag-input" name="tag_name" placeholder="Or enter a new tag name..." required />
-            <button type="submit">Add Tag</button>
-        </form>
-    </div>
-</body>
-</html>
+            {% endif %}
+        </div>
+    </li>
+</ul>
+<div>
+    {% if let Some(_completed_at) = todo.completed_at %}
+        <button type="button" onclick="uncompleteTodo({{ todo.id }})">Mark Incomplete</button>
+    {% else %}
+        <button type="button" onclick="completeTodo({{ todo.id }})">Mark Complete</button>
+    {% endif %}
+    
+    <button type="button" onclick="deleteTodo({{ todo.id }})">Delete Todo</button>
+</div>
+<div>
+    <h3>Add Tag</h3>
+    <form id="add-tag-form" action="/todos/{{ todo.id }}/tags" method="post">
+        <select id="existing-tags" onchange="selectExistingTag()">
+            <option value="">Select an existing tag...</option>
+            {% for tag in all_tags %}
+                <option value="{{ tag.name }}">{{ tag.name }}</option>
+            {% endfor %}
+        </select>
+        <input type="text" id="new-tag-input" name="tag_name" placeholder="Or enter a new tag name..." required />
+        <button type="submit">Add Tag</button>
+    </form>
+</div>
+{% endblock %}

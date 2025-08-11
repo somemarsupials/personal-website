@@ -1,26 +1,26 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Create Todo</title>
-</head>
-<body>
-    <div>
-        <h1>Create New Todo</h1>
-        <form class="logout-form" method="POST" action="/logout">
-            <button type="submit">Logout</button>
-        </form>
-    </div>
-    <form method="POST" action="/todos">
-        <div>
-            <label for="name">Todo Name:</label>
-            <input type="text" id="name" name="name" required>
-        </div>
-        <div>
-            <button type="submit">Create Todo</button>
-        </div>
+{% extends "base.html" %}
+
+{% block nav %}
+<li><a href="/">Home</a></li>
+<li><a href="/todos">Back to Todos</a></li>
+<li>
+    <form class="logout-form" method="POST" action="/logout">
+        <button type="submit">Logout</button>
     </form>
+</li>
+{% endblock %}
+
+{% block main %}
+<div>
+    <h1>Create New Todo</h1>
+</div>
+<form method="POST" action="/todos">
     <div>
-        <a href="/todos">Back to Todos</a>
+        <label for="name">Todo Name:</label>
+        <input type="text" id="name" name="name" required>
     </div>
-</body>
-</html>
+    <div>
+        <button type="submit">Create Todo</button>
+    </div>
+</form>
+{% endblock %}
