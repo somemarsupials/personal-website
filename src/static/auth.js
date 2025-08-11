@@ -137,17 +137,20 @@ function login() {
     return;
   }
 
-  return startAuthentication(username)
-    .then((response) => {
-      if (!response.ok) {
-        return response;
-      }
+  return startAuthentication(username).then((response) => {
+    if (!response.ok) {
+      showAuthenticationOutcome(response);
+      return;
+    }
 
-      return response
-        .json()
-        .then(createAuthenticationCredential)
-        .then(completeAuthentication)
-        .then(() => response);
-    })
-    .then(showAuthenticationOutcome);
+    return response
+      .json()
+      .then(createAuthenticationCredential)
+      .then(completeAuthentication)
+      .then((response) => {
+        window.location.href =
+          new URLSearchParams(window.location.search).get("next") ?? "/";
+      })
+      .catch(() => showAuthenticationOutcome(response));
+  });
 }

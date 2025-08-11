@@ -1,8 +1,12 @@
+use askama::Template;
 use axum::{
-    extract::{Extension, Json, Path},
+    extract::{Extension, Json, Path, Request},
     http::StatusCode,
-    response::{ErrorResponse, IntoResponse, Response},
+    middleware::Next,
+    response::{ErrorResponse, Html, IntoResponse, Redirect, Response},
 };
+use clorinde::deadpool_postgres::Pool;
+use clorinde::queries::users;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::error::Error;
@@ -87,27 +91,53 @@ impl IntoResponse for WebauthnError {
 pub struct User {
     id: Uuid,
     username: String,
-    keys: Vec<Passkey>,
+    passkeys: Vec<Passkey>,
 }
 
-pub trait UserStore: Default {
-    fn save(&mut self, user: User) -> Result<(), String>;
-    fn load_by_id(&self, id: &Uuid) -> Result<Option<User>, String>;
-    fn load_by_username(&self, username: &str) -> Result<Option<User>, String>;
+// TODO de-duplicate these two somehow?
+impl TryInto<User> for users::GetUserById {
+    // TODO use a proper error type?
+    type Error = String;
+
+    fn try_into(self) -> Result<User, Self::Error> {
+        Ok(User {
+            id: self.id,
+            username: self.username,
+            passkeys: serde_json::from_value(self.passkeys).map_err(|e| e.to_string())?,
+        })
+    }
 }
 
-#[derive(Clone, Default)]
+impl TryInto<User> for users::GetUserByUsername {
+    type Error = String;
+
+    fn try_into(self) -> Result<User, Self::Error> {
+        Ok(User {
+            id: self.id,
+            username: self.username,
+            passkeys: serde_json::from_value(self.passkeys).map_err(|e| e.to_string())?,
+        })
+    }
+}
+
+pub trait UserStore {
+    async fn save(&mut self, user: User) -> Result<(), String>;
+    async fn load_by_id(&self, id: &Uuid) -> Result<Option<User>, String>;
+    async fn load_by_username(&self, username: &str) -> Result<Option<User>, String>;
+}
+
+#[derive(Clone)]
 pub struct InMemoryUserStore {
     users: HashMap<String, User>,
 }
 
 impl UserStore for InMemoryUserStore {
-    fn save(&mut self, user: User) -> Result<(), String> {
+    async fn save(&mut self, user: User) -> Result<(), String> {
         self.users.insert(user.username.clone(), user);
         Ok(())
     }
 
-    fn load_by_id(&self, id: &Uuid) -> Result<Option<User>, String> {
+    async fn load_by_id(&self, id: &Uuid) -> Result<Option<User>, String> {
         Ok(self
             .users
             .values()
@@ -115,11 +145,59 @@ impl UserStore for InMemoryUserStore {
             .map(|u| u.to_owned()))
     }
 
-    fn load_by_username(&self, username: &str) -> Result<Option<User>, String> {
+    async fn load_by_username(&self, username: &str) -> Result<Option<User>, String> {
         Ok(self.users.get(username).map(|u| u.to_owned()))
     }
 }
 
+#[derive(Clone)]
+pub struct PostgresUserStore {
+    pub pool: Pool,
+}
+
+impl UserStore for PostgresUserStore {
+    async fn save(&mut self, user: User) -> Result<(), String> {
+        let client = self.pool.get().await.unwrap();
+        let passkeys = serde_json::to_value(&user.passkeys).unwrap();
+
+        users::create_user()
+            .bind(&client, &user.id, &user.username, &passkeys)
+            .all()
+            .await
+            .map_err(|e| e.to_string())
+            .map(|_| ())
+    }
+
+    async fn load_by_id(&self, id: &Uuid) -> Result<Option<User>, String> {
+        let client = self.pool.get().await.unwrap();
+
+        users::get_user_by_id()
+            .bind(&client, id)
+            .opt()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|user| match user {
+                Some(user) => Ok(Some(user.try_into()?)),
+                None => Ok(None),
+            })
+    }
+
+    async fn load_by_username(&self, username: &str) -> Result<Option<User>, String> {
+        let client = self.pool.get().await.unwrap();
+
+        users::get_user_by_username()
+            .bind(&client, &username)
+            .opt()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|user| match user {
+                Some(user) => Ok(Some(user.try_into()?)),
+                None => Ok(None),
+            })
+    }
+}
+
+// TODO perhaps this should take a dyn UserStore?
 #[derive(Clone)]
 pub struct AppState<U: UserStore> {
     // Webauthn has no mutable inner state, so Arc and read only is sufficent.
@@ -133,15 +211,23 @@ pub struct AppState<U: UserStore> {
 impl<U: UserStore> AppState<U> {
     pub fn new(users: U) -> Self {
         // Effective domain name.
-        let rp_id = ConfigurationVariable::RelyingPartyId.load();
+        let rp_id = ConfigurationVariable::RelyingPartyId
+            .load()
+            .expect("TBW_RELYING_PARTY_ID must be set");
         // Url containing the effective domain name
         // MUST include the port number!
 
         let rp_origin = Url::parse(&format!(
             "{}://{}:{}",
-            ConfigurationVariable::HttpProtocol.load(),
-            ConfigurationVariable::HttpDomain.load(),
-            ConfigurationVariable::HttpPort.load()
+            ConfigurationVariable::HttpProtocol
+                .load()
+                .expect("TBW_HTTP_PROTOCOL must be set"),
+            ConfigurationVariable::HttpDomain
+                .load()
+                .expect("TBW_HTTP_DOMAIN must be set"),
+            ConfigurationVariable::HttpPort
+                .load()
+                .expect("TBW_HTTP_PORT must be set")
         ))
         .expect("Invalid URL");
 
@@ -150,7 +236,10 @@ impl<U: UserStore> AppState<U> {
         // Now, with the builder you can define other options.
         // Set a "nice" relying party name. Has no security properties and
         // may be changed in the future.
-        let rp_name = ConfigurationVariable::RelyingPartyName.load();
+        let rp_name = ConfigurationVariable::RelyingPartyName
+            .load()
+            .expect("TBW_RELYING_PARTY_NAME must be set");
+
         let builder = builder.rp_name(&rp_name);
 
         // Consume the builder and create our webauthn instance.
@@ -201,7 +290,7 @@ impl<U: UserStore> AppState<U> {
 // the challenge to the browser.
 
 pub async fn start_register(
-    Extension(app_state): Extension<AppState<InMemoryUserStore>>,
+    Extension(app_state): Extension<AppState<PostgresUserStore>>,
     session: Session,
     Path(username): Path<String>,
 ) -> Result<impl IntoResponse, WebauthnError> {
@@ -223,8 +312,12 @@ pub async fn start_register(
             .lock()
             .await
             .load_by_username(&username)
+            .await
             .map(|mu| mu.map(|u| u.id).unwrap_or(Uuid::new_v4()))
-            .map_err(|_| WebauthnError::Unknown)?
+            .map_err(|e| {
+                tracing::error!("Failed to load user: {}", e);
+                WebauthnError::Unknown
+            })?
     };
 
     // Remove any previous registrations that may have occured from the session.
@@ -235,11 +328,12 @@ pub async fn start_register(
     let exclude_credentials = {
         let users_guard = app_state.users.lock().await;
 
-        let user = users_guard
-            .load_by_username(&username)
-            .map_err(|_| WebauthnError::Unknown)?;
+        let user = users_guard.load_by_username(&username).await.map_err(|e| {
+            tracing::error!("Failed to load user: {}", e);
+            WebauthnError::Unknown
+        })?;
 
-        user.map(|u| u.keys.iter().map(|sk| sk.cred_id().clone()).collect())
+        user.map(|u| u.passkeys.iter().map(|sk| sk.cred_id().clone()).collect())
     };
 
     let res = match app_state.webauthn.start_passkey_registration(
@@ -273,7 +367,7 @@ pub async fn start_register(
 
 #[axum::debug_handler]
 pub async fn finish_register(
-    Extension(app_state): Extension<AppState<InMemoryUserStore>>,
+    Extension(app_state): Extension<AppState<PostgresUserStore>>,
     session: Session,
     Json(reg): Json<RegisterPublicKeyCredential>,
 ) -> Result<impl IntoResponse, ErrorResponse> {
@@ -285,14 +379,11 @@ pub async fn finish_register(
     //    }
     //};
 
-    let (username, user_unique_id, reg_state): (String, Uuid, PasskeyRegistration) =
-        match session.get("reg_state").await.unwrap_or(None) {
-            Some((username, user_unique_id, reg_state)) => (username, user_unique_id, reg_state),
-            None => {
-                //error!("Failed to get session");
-                return Err(ErrorResponse::from(WebauthnError::CorruptSession));
-            }
-        };
+    let (username, user_unique_id, reg_state): (String, Uuid, PasskeyRegistration) = session
+        .get("reg_state")
+        .await
+        .unwrap_or(None)
+        .ok_or(WebauthnError::CorruptSession)?;
 
     let _ = session.remove_value("reg_state").await;
 
@@ -303,25 +394,28 @@ pub async fn finish_register(
         Ok(sk) => {
             let mut users_guard = app_state.users.lock().await;
 
-            //TODO: This is where we would store the credential in a db, or persist them in some other way.
             let to_write = match users_guard
                 .load_by_username(username.as_str())
-                .map_err(|_| WebauthnError::Unknown)?
-            {
+                .await
+                .map_err(|e| {
+                    tracing::error!("Failed to load user: {}", e);
+                    WebauthnError::Unknown
+                })? {
                 Some(mut user) => {
-                    user.keys.push(sk.clone());
+                    user.passkeys.push(sk.clone());
                     user
                 }
                 None => User {
                     id: user_unique_id,
                     username: username.to_string(),
-                    keys: vec![sk.clone()],
+                    passkeys: vec![sk.clone()],
                 },
             };
 
-            users_guard
-                .save(to_write)
-                .map_err(|_| WebauthnError::Unknown)?;
+            users_guard.save(to_write).await.map_err(|e| {
+                tracing::error!("Failed to save user: {}", e);
+                WebauthnError::Unknown
+            })?;
 
             StatusCode::OK
         }
@@ -365,7 +459,7 @@ pub async fn finish_register(
 // The user indicates the wish to start authentication and we need to provide a challenge.
 
 pub async fn start_authentication(
-    Extension(app_state): Extension<AppState<InMemoryUserStore>>,
+    Extension(app_state): Extension<AppState<PostgresUserStore>>,
     session: Session,
     Path(username): Path<String>,
 ) -> Result<impl IntoResponse, WebauthnError> {
@@ -376,17 +470,21 @@ pub async fn start_authentication(
     // Remove any previous authentication that may have occured from the session.
     let _ = session.remove_value("auth_state").await;
 
-    // Get the set of keys that the user possesses
+    // Get the set of keys that t.awaithe user possesses
     let users_guard = app_state.users.lock().await;
 
     // Look up their unique id from the username
     let user = users_guard
         .load_by_username(&username)
-        .map_err(|_| WebauthnError::Unknown)?
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to load user: {}", e);
+            WebauthnError::Unknown
+        })?
         .ok_or(WebauthnError::UserNotFound)?;
 
     let user_unique_id = user.id;
-    let allow_credentials = user.keys.clone();
+    let allow_credentials = user.passkeys.clone();
 
     let res = match app_state
         .webauthn
@@ -420,7 +518,7 @@ pub async fn start_authentication(
 // this is an authentication failure.
 
 pub async fn finish_authentication(
-    Extension(app_state): Extension<AppState<InMemoryUserStore>>,
+    Extension(app_state): Extension<AppState<PostgresUserStore>>,
     session: Session,
     Json(auth): Json<PublicKeyCredential>,
 ) -> Result<impl IntoResponse, ErrorResponse> {
@@ -442,9 +540,13 @@ pub async fn finish_authentication(
             // Update the credential counter, if possible.
             users_guard
                 .load_by_id(&user_unique_id)
-                .map_err(|_| WebauthnError::Unknown)?
+                .await
+                .map_err(|e| {
+                    tracing::error!("Failed to load user: {}", e);
+                    WebauthnError::Unknown
+                })?
                 .map(|mut u| {
-                    let keys = &mut u.keys;
+                    let keys = &mut u.passkeys;
                     keys.iter_mut().for_each(|sk| {
                         // This will update the credential if it's the matching
                         // one. Otherwise it's ignored. That is why it is safe to
@@ -453,13 +555,63 @@ pub async fn finish_authentication(
                     })
                 })
                 .ok_or(WebauthnError::UserHasNoCredentials)?;
-            StatusCode::OK
+
+            // Set session variable to track authenticated user
+            let _ = session
+                .insert("authenticated_user_id", user_unique_id)
+                .await;
+
+            Ok(StatusCode::OK)
         }
-        Err(_) => {
-            //info!("challenge_register -> {:?}", e);
-            StatusCode::BAD_REQUEST
+        Err(e) => {
+            tracing::error!("Failed to authenticate user: {:?}", e);
+            Err(StatusCode::BAD_REQUEST)
         }
     };
     //info!("Authentication Successful!");
     Ok(res)
+}
+
+pub async fn protect_route(
+    session: Session,
+    request: Request,
+    next: Next,
+) -> Result<impl IntoResponse, StatusCode> {
+    match session.get::<Uuid>("authenticated_user_id").await {
+        Ok(Some(_user_id)) => Ok(next.run(request).await),
+        _ => {
+            let redirect_url = format!(
+                "/login?next={}",
+                &urlencoding::encode(request.uri().to_string().as_str())
+            );
+
+            Ok(Redirect::to(redirect_url.as_str()).into_response())
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "login.html")]
+pub struct LoginTemplate;
+
+pub async fn show_login() -> Result<impl IntoResponse, StatusCode> {
+    let template = LoginTemplate;
+    match template.render() {
+        Ok(html) => Ok(Html(html)),
+        Err(e) => {
+            tracing::error!("Error rendering login template: {}", e);
+            Err(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
+}
+
+pub fn router() -> axum::Router {
+    use axum::routing::{get, post};
+
+    axum::Router::new()
+        .route("/register_start/{username}", post(start_register))
+        .route("/register_finish", post(finish_register))
+        .route("/login_start/{username}", post(start_authentication))
+        .route("/login_finish", post(finish_authentication))
+        .route("/login", get(show_login))
 }

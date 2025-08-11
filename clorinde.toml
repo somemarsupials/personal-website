@@ -1,0 +1,2 @@
+[types]
+derive-traits = ["serde::Serialize"]
