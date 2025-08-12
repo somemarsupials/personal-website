@@ -125,7 +125,6 @@ pub async fn start_register(
 // on their device. Now we have the registration options sent to us, and we need
 // to verify these and persist them.
 
-#[axum::debug_handler]
 pub async fn finish_register(
     Extension(app_state): Extension<AppState<PostgresUserStore>>,
     session: Session,
